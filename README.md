@@ -26,6 +26,24 @@ npm run dev
 
 Abra [localhost:5173](http://localhost:5173) e selecione **Carregar exemplo**. O Vite encaminha as chamadas da interface para a API na porta 8000. Use `npm run build` para compilar a interface.
 
+## Produção no Render
+
+O Dockerfile compila o React e inclui o resultado na imagem do FastAPI. A interface e a API usam o mesmo endereço. O servidor escuta em `0.0.0.0` e usa a porta definida pelo Render em `PORT`.
+
+1. No Render, crie um **Web Service** e conecte o repositório do projeto.
+2. Selecione a branch com a configuração de produção, o runtime **Docker** e a instância **Free**. O Dockerfile fica na raiz do repositório.
+3. Em **Advanced**, configure o **Health Check Path** como `/health`.
+4. Conclua o deploy e abra a URL pública. Teste **Carregar exemplo** e o cálculo de um cenário próprio.
+
+Para testar o contêiner localmente, execute estes comandos na raiz do projeto:
+
+```sh
+docker build -t sad-fuzzy-topsis .
+docker run --rm -p 127.0.0.1:10000:10000 sad-fuzzy-topsis
+```
+
+Abra [localhost:10000](http://localhost:10000).
+
 ## Reprodução do artigo
 
 A API usa as escalas das tabelas 1 e 2, as entradas das tabelas 3 e 4 e as equações de [Chen (2000)](https://doi.org/10.1016/S0165-0114(97)00377-1), sem arredondamento intermediário.
