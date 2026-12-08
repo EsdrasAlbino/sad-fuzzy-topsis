@@ -1,34 +1,51 @@
-from .topsis import Problem
+from .ftopsis_class import Problem
+
+CRITERIA = ["C1", "C2", "C3", "C4", "C5", "C6", "C7"]
+CLASSES = ["Conservador", "Moderado", "Arrojado", "Agressivo"]
+
+# Perfis de referência de cada classe (matriz R do Algoritmo 1).
+PROFILES = {
+    "Conservador": ("L", "VL", "VL", "VL", "VH", "VL", "H"),
+    "Moderado": ("M", "VL", "L", "L", "H", "L", "H"),
+    "Arrojado": ("H", "VL", "H", "H", "L", "H", "L"),
+    "Agressivo": ("VH", "VL", "VH", "VH", "VL", "VH", "VL"),
+}
+
+# Avaliação de cada fundo nos critérios C1 a C7.
+RATINGS = {
+    "F1": ("VL", "VL", "H", "VL", "VH", "VL", "M"),
+    "F2": ("VL", "VL", "VH", "VL", "VH", "VL", "M"),
+    "F3": ("L", "VL", "H", "L", "H", "L", "M"),
+    "F4": ("L", "VL", "VH", "L", "H", "L", "M"),
+    "F5": ("M", "VL", "VH", "M", "M", "M", "VH"),
+    "F6": ("M", "VL", "VH", "M", "M", "M", "VH"),
+    "F7": ("H", "H", "VH", "H", "L", "H", "VH"),
+    "F8": ("H", "L", "VL", "H", "L", "H", "H"),
+    "F9": ("VH", "VL", "VH", "VH", "VL", "VH", "H"),
+    "F10": ("VH", "VH", "L", "VH", "VL", "VH", "VH"),
+}
 
 
-def chen_example() -> Problem:
-    """Caso publicado por Chen (2000), tabelas 3 e 4."""
-    criteria = ["C1", "C2", "C3", "C4", "C5"]
-    weights = [
-        ("H", "VH", "VH", "VH", "M"),
-        ("VH", "VH", "H", "VH", "MH"),
-        ("MH", "VH", "H", "VH", "MH"),
-    ]
-    ratings = {
-        "A1": [("MG", "G", "MG"), ("G", "MG", "F"), ("F", "G", "G"),
-               ("VG", "G", "VG"), ("F", "F", "F")],
-        "A2": [("G", "G", "MG"), ("VG", "VG", "VG"), ("VG", "VG", "G"),
-               ("VG", "VG", "VG"), ("VG", "MG", "G")],
-        "A3": [("VG", "G", "F"), ("MG", "G", "VG"), ("G", "MG", "VG"),
-               ("G", "VG", "MG"), ("G", "G", "MG")],
-    }
+def funds_example() -> Problem:
+    """Classificação de dez fundos em quatro perfis de investidor.
+
+    Reproduz a estrutura do caso de private banking de Ferreira et al. (2018)
+    e Oliveira Filho et al. (2023): escala trapezoidal da Tabela 1, sete
+    critérios, pesos "Importante" e as classes Conservador, Moderado,
+    Arrojado e Agressivo. As notas e os perfis vêm do conjunto de dados de
+    FTOPSIS-Class do repositório da disciplina (2024.2/FTOPSIS-Class), porque
+    a matriz de avaliações do artigo só aparece em figura.
+    """
     return Problem.model_validate({
-        "criteria": [{"name": criterion} for criterion in criteria],
-        "alternatives": list(ratings),
-        "evaluators": [
-            {
-                "name": f"D{index + 1}",
-                "weights": dict(zip(criteria, evaluator_weights)),
-                "ratings": {
-                    alternative: dict(zip(criteria, (scores[index] for scores in rows)))
-                    for alternative, rows in ratings.items()
-                },
-            }
-            for index, evaluator_weights in enumerate(weights)
-        ],
+        "criteria": [{"name": name, "kind": "benefit"} for name in CRITERIA],
+        "alternatives": list(RATINGS),
+        "classes": CLASSES,
+        "profiles": {
+            class_name: dict(zip(CRITERIA, terms)) for class_name, terms in PROFILES.items()
+        },
+        "evaluators": [{
+            "name": "Analista",
+            "weights": {name: "I" for name in CRITERIA},
+            "ratings": {fund: dict(zip(CRITERIA, terms)) for fund, terms in RATINGS.items()},
+        }],
     })

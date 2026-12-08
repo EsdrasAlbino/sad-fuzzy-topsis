@@ -1,24 +1,49 @@
 import { useState } from 'react'
+import { ratingOptions, weightOptions } from './api.js'
 
-const weightOptions = {
-  VL: 'Muito baixa', L: 'Baixa', ML: 'Média-baixa', M: 'Média',
-  MH: 'Média-alta', H: 'Alta', VH: 'Muito alta',
-}
-const ratingOptions = {
-  VP: 'Muito ruim', P: 'Ruim', MP: 'Regular para baixo', F: 'Regular',
-  MG: 'Regular para cima', G: 'Bom', VG: 'Muito bom',
+function newItem(name = '') {
+  return { id: crypto.randomUUID(), name }
 }
 
-function newItem() {
-  return { id: crypto.randomUUID(), name: '' }
+function newCriterion(name = '', kind = 'benefit') {
+  return { ...newItem(name), kind }
 }
 
-function newCriterion() {
-  return { ...newItem(), kind: 'benefit' }
+function newEvaluator(name = '') {
+  return { ...newItem(name), weights: {}, ratings: {} }
 }
 
-function newEvaluator() {
-  return { ...newItem(), weights: {}, ratings: {} }
+function emptyState() {
+  return {
+    alternatives: [newItem(), newItem()],
+    criteria: [newCriterion()],
+    classes: [newItem(), newItem()],
+    profiles: {},
+    evaluators: [newEvaluator()],
+  }
+}
+
+// Converte um problema da API (chaves por nome) para o estado do formulário (chaves por id).
+export function stateFromProblem(problem) {
+  if (!problem) return emptyState()
+  const alternatives = problem.alternatives.map((name) => newItem(name))
+  const criteria = problem.criteria.map(({ name, kind }) => newCriterion(name, kind))
+  const classes = problem.classes.map((name) => newItem(name))
+  const criterionId = Object.fromEntries(criteria.map(({ id, name }) => [name, id]))
+  const byCriterion = (values) => Object.fromEntries(
+    Object.entries(values).map(([name, value]) => [criterionId[name], value]),
+  )
+  return {
+    alternatives,
+    criteria,
+    classes,
+    profiles: Object.fromEntries(classes.map(({ id, name }) => [id, byCriterion(problem.profiles[name])])),
+    evaluators: problem.evaluators.map((evaluator) => ({
+      ...newEvaluator(evaluator.name),
+      weights: byCriterion(evaluator.weights),
+      ratings: Object.fromEntries(alternatives.map(({ id, name }) => [id, byCriterion(evaluator.ratings[name])])),
+    })),
+  }
 }
 
 function namesFor(items, label) {
@@ -38,7 +63,7 @@ function SelectLevel({ label, value, options, onChange }) {
   )
 }
 
-function ItemList({ title, singular, items, minimum, create, update, criteria = false }) {
+function ItemList({ title, hint, singular, items, minimum, create, update, criteria = false }) {
   function patch(id, changes) {
     update(items.map((item) => item.id === id ? { ...item, ...changes } : item))
   }
@@ -46,6 +71,7 @@ function ItemList({ title, singular, items, minimum, create, update, criteria = 
   return (
     <fieldset>
       <legend>{title}</legend>
+      {hint && <p className="hint">{hint}</p>}
       {items.map((item, index) => (
         <div className="item-row" key={item.id}>
           <label>
@@ -54,7 +80,7 @@ function ItemList({ title, singular, items, minimum, create, update, criteria = 
           </label>
           {criteria && (
             <label>
-              Tipo do critério {index + 1}
+              Sentido do critério {index + 1}
               <select value={item.kind} onChange={(event) => patch(item.id, { kind: event.target.value })}>
                 <option value="benefit">Benefício · maior é melhor</option>
                 <option value="cost">Custo · menor é melhor</option>
@@ -74,25 +100,35 @@ function ItemList({ title, singular, items, minimum, create, update, criteria = 
   )
 }
 
-export default function ScenarioForm({ onCalculate, busy }) {
-  const [alternatives, setAlternatives] = useState(() => [newItem(), newItem()])
-  const [criteria, setCriteria] = useState(() => [newCriterion()])
-  const [evaluators, setEvaluators] = useState(() => [newEvaluator()])
+export default function ScenarioForm({ initial, onCalculate, busy }) {
+  const [state, setState] = useState(() => stateFromProblem(initial))
   const [error, setError] = useState('')
+  const { alternatives, criteria, classes, profiles, evaluators } = state
+  const set = (key) => (value) => setState((current) => ({ ...current, [key]: value }))
+
+  function setProfile(classId, criterionId, value) {
+    setState((current) => ({
+      ...current,
+      profiles: { ...current.profiles, [classId]: { ...current.profiles[classId], [criterionId]: value } },
+    }))
+  }
 
   function setAssessment(evaluatorId, criterionId, value, alternativeId) {
-    setEvaluators((current) => current.map((evaluator) => {
-      if (evaluator.id !== evaluatorId) return evaluator
-      if (alternativeId === undefined) {
-        return { ...evaluator, weights: { ...evaluator.weights, [criterionId]: value } }
-      }
-      return {
-        ...evaluator,
-        ratings: {
-          ...evaluator.ratings,
-          [alternativeId]: { ...evaluator.ratings[alternativeId], [criterionId]: value },
-        },
-      }
+    setState((current) => ({
+      ...current,
+      evaluators: current.evaluators.map((evaluator) => {
+        if (evaluator.id !== evaluatorId) return evaluator
+        if (alternativeId === undefined) {
+          return { ...evaluator, weights: { ...evaluator.weights, [criterionId]: value } }
+        }
+        return {
+          ...evaluator,
+          ratings: {
+            ...evaluator.ratings,
+            [alternativeId]: { ...evaluator.ratings[alternativeId], [criterionId]: value },
+          },
+        }
+      }),
     }))
   }
 
@@ -102,17 +138,18 @@ export default function ScenarioForm({ onCalculate, busy }) {
     try {
       const alternativeNames = namesFor(alternatives, 'as alternativas')
       const criterionNames = namesFor(criteria, 'os critérios')
+      const classNames = namesFor(classes, 'as classes')
       const evaluatorNames = namesFor(evaluators, 'os avaliadores')
+      const byName = (values) => Object.fromEntries(criteria.map(({ id }, c) => [criterionNames[c], values?.[id]]))
       onCalculate({
         alternatives: alternativeNames,
         criteria: criteria.map(({ kind }, index) => ({ kind, name: criterionNames[index] })),
+        classes: classNames,
+        profiles: Object.fromEntries(classes.map(({ id }, k) => [classNames[k], byName(profiles[id])])),
         evaluators: evaluators.map(({ weights, ratings }, index) => ({
           name: evaluatorNames[index],
-          weights: Object.fromEntries(criteria.map(({ id }, c) => [criterionNames[c], weights[id]])),
-          ratings: Object.fromEntries(alternatives.map(({ id: alternativeId }, a) => [
-            alternativeNames[a],
-            Object.fromEntries(criteria.map(({ id }, c) => [criterionNames[c], ratings[alternativeId]?.[id]])),
-          ])),
+          weights: byName(weights),
+          ratings: Object.fromEntries(alternatives.map(({ id }, a) => [alternativeNames[a], byName(ratings[id])])),
         })),
       })
     } catch (error) {
@@ -123,9 +160,43 @@ export default function ScenarioForm({ onCalculate, busy }) {
   return (
     <form onSubmit={submit}>
       <fieldset className="scenario-fields" disabled={busy}>
-        <ItemList title="Alternativas" singular="Alternativa" items={alternatives} minimum={2} create={newItem} update={setAlternatives} />
-        <ItemList title="Critérios" singular="Critério" items={criteria} minimum={1} create={newCriterion} update={setCriteria} criteria />
-        <ItemList title="Avaliadores" singular="Avaliador" items={evaluators} minimum={1} create={newEvaluator} update={setEvaluators} />
+        <ItemList title="Alternativas" singular="Alternativa" items={alternatives} minimum={1}
+          create={() => newItem()} update={set('alternatives')}
+          hint="O que será classificado: fundos, fornecedores, projetos…" />
+        <ItemList title="Critérios" singular="Critério" items={criteria} minimum={1}
+          create={() => newCriterion()} update={set('criteria')} criteria
+          hint="Na classificação, o perfil de cada classe já diz o nível esperado. Use custo só quando nenhuma nota ou perfil do critério for “Muito baixo”." />
+        <ItemList title="Classes" singular="Classe" items={classes} minimum={2}
+          create={() => newItem()} update={set('classes')}
+          hint="As categorias de destino, por exemplo Conservador, Moderado e Agressivo." />
+
+        <fieldset>
+          <legend>Perfis de referência das classes</legend>
+          <p className="hint">Descreva a alternativa típica de cada classe. Cada alternativa irá para a classe cujo perfil mais se parece com ela.</p>
+          {classes.map((item, k) => {
+            const className = item.name.trim() || `Classe ${k + 1}`
+            return (
+              <div className="assessment" key={item.id}>
+                <h3>{className}</h3>
+                {criteria.map((criterion, c) => {
+                  const criterionName = criterion.name.trim() || `Critério ${c + 1}`
+                  return (
+                    <label key={criterion.id}>
+                      {criterionName}
+                      <SelectLevel label={`Perfil de ${className} em ${criterionName}`}
+                        value={profiles[item.id]?.[criterion.id]} options={ratingOptions}
+                        onChange={(value) => setProfile(item.id, criterion.id, value)} />
+                    </label>
+                  )
+                })}
+              </div>
+            )
+          })}
+        </fieldset>
+
+        <ItemList title="Avaliadores" singular="Avaliador" items={evaluators} minimum={1}
+          create={() => newEvaluator()} update={set('evaluators')}
+          hint="Com mais de um avaliador, notas e pesos são combinados pela média dos números fuzzy." />
         {evaluators.map((evaluator, index) => {
           const name = evaluator.name.trim() || `Avaliador ${index + 1}`
           return (
@@ -160,7 +231,7 @@ export default function ScenarioForm({ onCalculate, busy }) {
           )
         })}
         {error && <p className="notice error" role="alert">{error}</p>}
-        <button type="submit">{busy ? 'Calculando…' : 'Calcular ranking'}</button>
+        <button type="submit">{busy ? 'Classificando…' : 'Classificar alternativas'}</button>
       </fieldset>
     </form>
   )
