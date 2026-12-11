@@ -19,6 +19,14 @@ RATINGS = {
     "F": (3, 5, 7), "MG": (5, 7, 9), "G": (7, 9, 10),
     "VG": (9, 10, 10),
 }
+WEIGHT_LABELS = {
+    "VL": "Muito baixa", "L": "Baixa", "ML": "Média-baixa", "M": "Média",
+    "MH": "Média-alta", "H": "Alta", "VH": "Muito alta",
+}
+RATING_LABELS = {
+    "VP": "Muito ruim", "P": "Ruim", "MP": "Regular para baixo", "F": "Regular",
+    "MG": "Regular para cima", "G": "Bom", "VG": "Muito bom",
+}
 
 
 class Criterion(BaseModel):
@@ -76,7 +84,35 @@ def distance(value: Triangle, ideal: float) -> float:
     return sqrt(sum((vertex - ideal) ** 2 for vertex in value) / 3)
 
 
-def rank(problem: Problem) -> dict:
+class Scenario(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: Name
+    weights: dict[str, Weight] = Field(min_length=1)
+
+
+class Comparison(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    problem: Problem
+    scenarios: list[Scenario] = Field(min_length=1, max_length=10)
+
+    @model_validator(mode="after")
+    def validate_scenarios(self):
+        names = [scenario.name for scenario in self.scenarios]
+        if len(set(names)) != len(names):
+            raise ValueError("Use nomes distintos para os cenários.")
+        if "Base" in names:
+            raise ValueError("O nome Base é reservado para os pesos atuais.")
+        criteria = {criterion.name for criterion in self.problem.criteria}
+        for scenario in self.scenarios:
+            unknown = sorted(scenario.weights.keys() - criteria)
+            if unknown:
+                raise ValueError(f"O cenário {scenario.name} cita critérios inexistentes: {', '.join(unknown)}.")
+        return self
+
+
+def rank(problem: Problem, overrides: dict[str, Weight] | None = None) -> dict:
+    """Calcula o ranking. ``overrides`` troca o peso agregado de critérios escolhidos por um termo linguístico."""
+    overrides = overrides or {}
     weights = {}
     aggregated = {alternative: {} for alternative in problem.alternatives}
     normalized = {alternative: {} for alternative in problem.alternatives}
@@ -84,7 +120,10 @@ def rank(problem: Problem) -> dict:
 
     for criterion in problem.criteria:
         name = criterion.name
-        weights[name] = aggregate([WEIGHTS[e.weights[name]] for e in problem.evaluators])
+        if name in overrides:
+            weights[name] = WEIGHTS[overrides[name]]
+        else:
+            weights[name] = aggregate([WEIGHTS[e.weights[name]] for e in problem.evaluators])
         column = {
             alternative: aggregate([RATINGS[e.ratings[alternative][name]] for e in problem.evaluators])
             for alternative in problem.alternatives
@@ -130,4 +169,36 @@ def rank(problem: Problem) -> dict:
         "aggregated": aggregated,
         "normalized": normalized,
         "weighted": weighted,
+    }
+
+
+def _summary(result: dict) -> list[dict]:
+    return [
+        {key: row[key] for key in ("alternative", "position", "coefficient")}
+        for row in result["ranking"]
+    ]
+
+
+def compare(comparison: Comparison) -> dict:
+    """Recalcula o ranking para cada cenário de pesos e aponta quem mudou de posição."""
+    base = rank(comparison.problem)
+    base_positions = {row["alternative"]: row["position"] for row in base["ranking"]}
+    scenarios = []
+    for scenario in comparison.scenarios:
+        result = rank(comparison.problem, scenario.weights)
+        changes = [
+            {"alternative": row["alternative"], "from": base_positions[row["alternative"]], "to": row["position"]}
+            for row in result["ranking"]
+            if row["position"] != base_positions[row["alternative"]]
+        ]
+        scenarios.append({
+            "name": scenario.name,
+            "weights": result["weights"],
+            "overrides": scenario.weights,
+            "ranking": _summary(result),
+            "changes": changes,
+        })
+    return {
+        "base": {"name": "Base", "weights": base["weights"], "ranking": _summary(base)},
+        "scenarios": scenarios,
     }
