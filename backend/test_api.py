@@ -92,6 +92,36 @@ class CSVTest(unittest.TestCase):
         self.assertEqual(imported.status_code, 200, imported.text)
         self.assertEqual(imported.json(), self.problem)
 
+    def test_exports_names_as_text_and_preserves_original_names_on_import(self):
+        content = (
+            "tipo;nome;avaliador;@Qualidade\n"
+            "peso;;+Ana;H\n"
+            "nota;=Fornecedor A;+Ana;VG\n"
+            "nota;'Fornecedor B;+Ana;G"
+        )
+        imported = self.upload(content)
+        self.assertEqual(imported.status_code, 200, imported.text)
+        problem = imported.json()
+        self.assertEqual(problem["alternatives"], ["=Fornecedor A", "'Fornecedor B"])
+
+        exported = self.client.post("/api/export/problem.csv", json=problem)
+        self.assertEqual(exported.status_code, 200, exported.text)
+        for value in ("'@Qualidade", "'+Ana", "'=Fornecedor A", "''Fornecedor B"):
+            self.assertIn(value, exported.text)
+        reimported = self.upload(exported.text)
+        self.assertEqual(reimported.status_code, 200, reimported.text)
+        self.assertEqual(reimported.json(), problem)
+
+        ranking = self.client.post("/api/export/result.csv", json=problem)
+        self.assertEqual(ranking.status_code, 200)
+        self.assertIn(";'=Fornecedor A;", ranking.text)
+        comparison = self.client.post("/api/export/comparison.csv", json={
+            "problem": problem,
+            "scenarios": [{"name": "Teste", "weights": {"@Qualidade": "VH"}}],
+        })
+        self.assertEqual(comparison.status_code, 200)
+        self.assertIn("\r\n'=Fornecedor A;", comparison.text)
+
     def test_accepts_labels_comma_and_default_evaluator(self):
         content = "\n".join([
             "Tipo,Nome,Avaliador,Preço,Qualidade",

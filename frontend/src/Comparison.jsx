@@ -11,8 +11,20 @@ export default function Comparison({ problem }) {
   const busy = view.status === 'loading'
   const criteria = problem.criteria.map(({ name }) => name)
 
+  function updateScenarios(update) {
+    setScenarios(update)
+    setView({ status: 'idle' })
+  }
+
+  function addScenario() {
+    const names = new Set(scenarios.map(({ name }) => name.trim()))
+    let index = 1
+    while (names.has('Cenário ' + index)) index += 1
+    updateScenarios((current) => [...current, newScenario(index)])
+  }
+
   function patch(id, changes) {
-    setScenarios((current) => current.map((scenario) => scenario.id === id ? { ...scenario, ...changes } : scenario))
+    updateScenarios((current) => current.map((scenario) => scenario.id === id ? { ...scenario, ...changes } : scenario))
   }
 
   function payload() {
@@ -46,7 +58,9 @@ export default function Comparison({ problem }) {
     try {
       await download('/api/export/comparison.csv', view.body, 'fuzzy-topsis-cenarios.csv')
     } catch (error) {
-      setView((current) => ({ ...current, exportError: error.message }))
+      setView((current) => current.body === view.body
+        ? { ...current, exportError: error.message }
+        : current)
     }
   }
 
@@ -67,7 +81,7 @@ export default function Comparison({ problem }) {
                 </label>
                 {scenarios.length > 1 && (
                   <button type="button" className="secondary" aria-label={`Remover ${scenario.name}`}
-                    onClick={() => setScenarios((current) => current.filter(({ id }) => id !== scenario.id))}>Remover</button>
+                    onClick={() => updateScenarios((current) => current.filter(({ id }) => id !== scenario.id))}>Remover</button>
                 )}
               </div>
               <div className="assessment">
@@ -87,7 +101,7 @@ export default function Comparison({ problem }) {
           <div className="actions">
             {scenarios.length < 10 && (
               <button type="button" className="secondary"
-                onClick={() => setScenarios((current) => [...current, newScenario(current.length + 1)])}>Adicionar cenário</button>
+                onClick={addScenario}>Adicionar cenário</button>
             )}
             <button type="submit">{busy ? 'Comparando…' : 'Comparar cenários'}</button>
           </div>

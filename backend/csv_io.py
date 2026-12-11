@@ -27,6 +27,7 @@ from pydantic import ValidationError
 from .topsis import RATING_LABELS, RATINGS, WEIGHT_LABELS, WEIGHTS, Problem
 
 DEFAULT_EVALUATOR = "Avaliador 1"
+TEXT_ESCAPE_MARKER = "fuzzy-topsis:text-v1"
 
 
 class CSVError(ValueError):
@@ -76,6 +77,11 @@ def parse_problem(content: str) -> Problem:
     except csv.Error as error:
         raise CSVError(f"Linha {reader.line_num}: CSV inválido. Confira as aspas e o tamanho dos campos.") from error
 
+    # A coluna nome de "sentido" é reservada e ignorada na importação.
+    escaped = bool(rows and rows[0][:3] == ["sentido", TEXT_ESCAPE_MARKER, ""])
+    if escaped:
+        header = [_decode_text(cell) for cell in header]
+
     criteria = header[3:]
     if any(not name for name in criteria) or len(set(criteria)) != len(criteria):
         raise CSVError("Os nomes dos critérios no cabeçalho devem ser únicos e preenchidos.")
@@ -93,7 +99,10 @@ def parse_problem(content: str) -> Problem:
         row_type = ROW_TYPES.get(_key(row[0]))
         if row_type is None:
             raise CSVError(f"Linha {line}: tipo “{row[0]}” desconhecido. Use sentido, peso ou nota.")
-        name, evaluator = row[1], row[2] or DEFAULT_EVALUATOR
+        name, evaluator = row[1], row[2]
+        if escaped:
+            name, evaluator = _decode_text(name), _decode_text(evaluator)
+        evaluator = evaluator or DEFAULT_EVALUATOR
         values = dict(zip(criteria, row[3:len(header)]))
         missing = [criterion for criterion, value in values.items() if not value]
         if missing:
@@ -141,10 +150,23 @@ def parse_problem(content: str) -> Problem:
         raise CSVError(error.errors()[0]["msg"].removeprefix("Value error, ")) from error
 
 
+def _encode_text(value):
+    if isinstance(value, str) and (
+        value.startswith(("'", "\t", "\r", "\n"))
+        or value.lstrip().startswith(("=", "+", "-", "@"))
+    ):
+        return "'" + value
+    return value
+
+
+def _decode_text(value: str) -> str:
+    return value.removeprefix("'")
+
+
 def _write(rows: list[list]) -> str:
     buffer = io.StringIO()
     writer = csv.writer(buffer, delimiter=";", lineterminator="\r\n")
-    writer.writerows(rows)
+    writer.writerows([_encode_text(cell) for cell in row] for row in rows)
     return "﻿" + buffer.getvalue()
 
 
@@ -155,7 +177,7 @@ def _number(value: float) -> str:
 def problem_to_csv(problem: Problem) -> str:
     criteria = [criterion.name for criterion in problem.criteria]
     rows = [["tipo", "nome", "avaliador", *criteria]]
-    rows.append(["sentido", "", "", *("custo" if c.kind == "cost" else "beneficio" for c in problem.criteria)])
+    rows.append(["sentido", TEXT_ESCAPE_MARKER, "", *("custo" if c.kind == "cost" else "beneficio" for c in problem.criteria)])
     for evaluator in problem.evaluators:
         rows.append(["peso", "", evaluator.name, *(evaluator.weights[c] for c in criteria)])
     for evaluator in problem.evaluators:
