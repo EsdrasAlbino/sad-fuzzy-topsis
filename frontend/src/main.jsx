@@ -12,9 +12,10 @@ function App() {
   const [draft, setDraft] = useState({ key: 0, problem: null })
   const [view, setView] = useState({ status: 'idle' })
   const [loadError, setLoadError] = useState('')
+  const [loadingProblem, setLoadingProblem] = useState(false)
   const resultRef = useRef(null)
   const fileRef = useRef(null)
-  const busy = view.status === 'loading'
+  const busy = loadingProblem || view.status === 'loading'
 
   useEffect(() => {
     if (view.status === 'success' || view.status === 'error') resultRef.current?.focus()
@@ -31,6 +32,8 @@ function App() {
   }
 
   async function load(source, getProblem) {
+    if (busy) return
+    setLoadingProblem(true)
     setLoadError('')
     try {
       const problem = await getProblem()
@@ -38,6 +41,8 @@ function App() {
       await classify(problem, source)
     } catch (error) {
       setLoadError(error.message)
+    } finally {
+      setLoadingProblem(false)
     }
   }
 
@@ -62,11 +67,12 @@ function App() {
           <button type="button" disabled={busy}
             onClick={() => load('example', () => getJSON('/api/examples/funds'))}>Carregar exemplo</button>
           <button type="button" className="secondary" disabled={busy} onClick={() => fileRef.current?.click()}>Importar CSV</button>
-          <input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={chooseFile} aria-label="Arquivo CSV do problema" />
+          <input ref={fileRef} type="file" accept=".csv,text/csv" disabled={busy} hidden onChange={chooseFile} aria-label="Arquivo CSV do problema" />
           <a className="button-link" href="/api/examples/funds.csv" download>Baixar modelo CSV</a>
           <button type="button" className="secondary" disabled={busy}
             onClick={() => { setDraft((current) => ({ key: current.key + 1, problem: null })); setView({ status: 'idle' }) }}>Começar do zero</button>
         </div>
+        {loadingProblem && view.status !== 'loading' && <p className="notice" role="status">Carregando dados…</p>}
         {loadError && <p className="notice error" role="alert">{loadError}</p>}
         <details className="details">
           <summary>Como montar o CSV</summary>

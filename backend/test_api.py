@@ -164,6 +164,32 @@ class CSVTest(unittest.TestCase):
         self.assertEqual(classes, {"Fornecedor A": "Bom", "Fornecedor B": "Ruim"})
         self.assertEqual(parse_problem(problem_to_csv(problem)), problem)
 
+    def test_accepts_delimiters_inside_quoted_header_cells(self):
+        cases = [
+            (',', 'Preço;;;;'),
+            (';', 'Preço,,,,'),
+        ]
+        for delimiter, criterion in cases:
+            with self.subTest(delimiter=delimiter):
+                content = "\n".join(delimiter.join(row) for row in [
+                    ["tipo", "nome", "avaliador", f'"{criterion}"'],
+                    ["perfil", "A", "", "H"],
+                    ["perfil", "B", "", "L"],
+                    ["peso", "", "Ana", "I"],
+                    ["nota", "Item", "Ana", "H"],
+                ])
+                response = self.client.post("/api/import/csv", files={"file": ("p.csv", content.encode(), "text/csv")})
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertEqual(response.json()["criteria"][0]["name"], criterion)
+
+    def test_invalid_csv_returns_422_instead_of_server_error(self):
+        for field in ("x" * 140_000, '"sem fechamento'):
+            with self.subTest(field_length=len(field)):
+                content = f"tipo;nome;avaliador;C1\nperfil;{field};;H"
+                response = self.client.post("/api/import/csv", files={"file": ("p.csv", content.encode(), "text/csv")})
+                self.assertEqual(response.status_code, 422, response.text)
+                self.assertIn("Linha 2: CSV inválido", response.json()["detail"])
+
     def test_reports_line_of_invalid_term(self):
         content = "tipo;nome;avaliador;C1\nperfil;A;;VL\nperfil;B;;XX\npeso;;;I\nnota;F;;L"
         with self.assertRaisesRegex(CSVError, "Linha 3, coluna C1"):

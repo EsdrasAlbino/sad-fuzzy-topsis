@@ -61,13 +61,22 @@ def parse_problem(content: str) -> Problem:
     content = content.lstrip("﻿")
     if not content.strip():
         raise CSVError("O arquivo CSV está vazio.")
-    first_line = content.splitlines()[0]
-    delimiter = max(";,\t", key=first_line.count)
-    rows = list(csv.reader(io.StringIO(content), delimiter=delimiter))
-
-    header = [cell.strip() for cell in rows[0]]
-    if len(header) < 4 or [_key(cell) for cell in header[:3]] != ["tipo", "nome", "avaliador"]:
+    for delimiter in ";,\t":
+        reader = csv.reader(io.StringIO(content), delimiter=delimiter, strict=True)
+        try:
+            header = [cell.strip() for cell in next(reader, [])]
+        except csv.Error:
+            continue
+        if len(header) >= 4 and [_key(cell) for cell in header[:3]] == ["tipo", "nome", "avaliador"]:
+            break
+    else:
         raise CSVError("O cabeçalho deve começar com tipo, nome e avaliador, seguidos dos critérios.")
+
+    try:
+        rows = list(reader)
+    except csv.Error as error:
+        raise CSVError(f"Linha {reader.line_num}: CSV inválido. Confira as aspas e o tamanho dos campos.") from error
+
     criteria = header[3:]
     if any(not name for name in criteria) or len(set(criteria)) != len(criteria):
         raise CSVError("Os nomes dos critérios no cabeçalho devem ser únicos e preenchidos.")
@@ -76,7 +85,7 @@ def parse_problem(content: str) -> Problem:
     classes, profiles = [], {}
     alternatives, evaluators = [], {}
 
-    for line, row in enumerate(rows[1:], start=2):
+    for line, row in enumerate(rows, start=2):
         row = [cell.strip() for cell in row]
         if not any(row):
             continue
