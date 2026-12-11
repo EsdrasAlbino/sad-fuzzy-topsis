@@ -73,10 +73,12 @@ def aggregate(values: list[Triangle]) -> Triangle:
     return mean(lower), mean(middle), mean(upper)
 
 
-def normalize(value: Triangle, reference: float, kind: str) -> Triangle:
+def normalize(value: Triangle, reference: float, method: str) -> Triangle:
     lower, middle, upper = value
-    if kind == "cost":
+    if method == "cost":
         return reference / upper, reference / middle, reference / lower
+    if method == "cost_linear":
+        return 1 - upper / reference, 1 - middle / reference, 1 - lower / reference
     return lower / reference, middle / reference, upper / reference
 
 
@@ -128,8 +130,13 @@ def rank(problem: Problem, overrides: dict[str, Weight] | None = None) -> dict:
             alternative: aggregate([RATINGS[e.ratings[alternative][name]] for e in problem.evaluators])
             for alternative in problem.alternatives
         }
-        if criterion.kind == "cost":
+        method = criterion.kind
+        if method == "cost":
             reference = min(value[0] for value in column.values())
+            if reference == 0:
+                # Apply one scale to the entire cost column when reciprocals are undefined.
+                method = "cost_linear"
+                reference = max(value[2] for value in column.values())
         else:
             reference = max(value[2] for value in column.values())
         if reference == 0:
@@ -137,7 +144,7 @@ def rank(problem: Problem, overrides: dict[str, Weight] | None = None) -> dict:
 
         for alternative, value in column.items():
             aggregated[alternative][name] = value
-            normalized_value = normalize(value, reference, criterion.kind)
+            normalized_value = normalize(value, reference, method)
             normalized[alternative][name] = normalized_value
             weighted[alternative][name] = tuple(
                 vertex * weight for vertex, weight in zip(normalized_value, weights[name])

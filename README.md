@@ -40,7 +40,7 @@ A implementação está em [`backend/topsis.py`](backend/topsis.py) e segue as e
 5. **Soluções ideais.** A positiva é `(1; 1; 1)` e a negativa é `(0; 0; 0)` em todos os critérios.
 6. **Distâncias e coeficiente.** `d*_i = Σ_j d(v_ij, 1)` e `d⁻_i = Σ_j d(v_ij, 0)`, com a distância do vértice `d(a, b) = √(⅓ Σ_k (a_k − b_k)²)`. O coeficiente de proximidade é `CC_i = d⁻_i / (d*_i + d⁻_i)`. Quanto maior o CC, melhor a posição.
 
-Se um critério de custo tiver limite inferior zero, a normalização não é possível. Nesse caso a API devolve um erro explicando qual critério ajustar.
+Se algum limite inferior agregado de um critério de custo for zero, a divisão da fórmula de Chen fica indefinida. Nesse caso, o sistema aplica uma normalização linear decrescente à coluna inteira. Para uma nota triangular (a, b, c) e C igual ao maior limite superior da coluna, o resultado é (1 − c/C, 1 − b/C, 1 − a/C). Assim, custos menores continuam recebendo valores normalizados maiores, e os três vértices permanecem ordenados no intervalo de 0 a 1.
 
 ## Reprodução do artigo
 

@@ -27,13 +27,49 @@ class RankingTest(unittest.TestCase):
         del self.problem["evaluators"][0]["ratings"]["A1"]["C1"]
         self.assertEqual(self.client.post("/api/rank", json=self.problem).status_code, 422)
 
-    def test_rejects_zero_cost_reference(self):
-        self.problem["criteria"][0]["kind"] = "cost"
-        for evaluator in self.problem["evaluators"]:
-            evaluator["ratings"]["A1"]["C1"] = "VP"
-        response = self.client.post("/api/rank", json=self.problem)
-        self.assertEqual(response.status_code, 422)
-        self.assertIn("referência igual a zero", response.json()["detail"])
+    def test_cost_with_zero_lower_bound_ranks_cheaper_alternative_first(self):
+        problem = {
+            "criteria": [{"name": "Custo produção", "kind": "cost"}],
+            "alternatives": ["A", "B", "C"],
+            "evaluators": [{
+                "name": "Compras",
+                "weights": {"Custo produção": "VH"},
+                "ratings": {
+                    "A": {"Custo produção": "VP"},
+                    "B": {"Custo produção": "P"},
+                    "C": {"Custo produção": "G"},
+                },
+            }],
+        }
+        response = self.client.post("/api/rank", json=problem)
+        self.assertEqual(response.status_code, 200, response.text)
+        result = response.json()
+        self.assertEqual([row["alternative"] for row in result["ranking"]], ["A", "B", "C"])
+        self.assertEqual(result["normalized"]["A"]["Custo produção"], [0.9, 1, 1])
+        self.assertEqual(result["normalized"]["B"]["Custo produção"], [0.7, 0.9, 1])
+        self.assertEqual(result["normalized"]["C"]["Custo produção"], [0, 1 - 9 / 10, 1 - 7 / 10])
+
+        comparison = self.client.post("/api/compare", json={
+            "problem": problem,
+            "scenarios": [{"name": "Menor peso", "weights": {"Custo produção": "M"}}],
+        })
+        self.assertEqual(comparison.status_code, 200, comparison.text)
+        exported = self.client.post("/api/export/result.csv", json=problem)
+        self.assertEqual(exported.status_code, 200, exported.text)
+
+    def test_cost_with_positive_lower_bounds_keeps_reciprocal_normalization(self):
+        problem = {
+            "criteria": [{"name": "Custo", "kind": "cost"}],
+            "alternatives": ["A", "B"],
+            "evaluators": [{
+                "name": "Compras",
+                "weights": {"Custo": "VH"},
+                "ratings": {"A": {"Custo": "MP"}, "B": {"Custo": "F"}},
+            }],
+        }
+        response = self.client.post("/api/rank", json=problem)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["normalized"]["A"]["Custo"], [1 / 5, 1 / 3, 1])
 
 
 class ComparisonTest(unittest.TestCase):
