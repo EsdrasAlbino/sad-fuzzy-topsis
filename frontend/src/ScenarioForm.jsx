@@ -1,24 +1,38 @@
 import { useState } from 'react'
+import { ratingOptions, weightOptions } from './api.js'
 
-const weightOptions = {
-  VL: 'Muito baixa', L: 'Baixa', ML: 'Média-baixa', M: 'Média',
-  MH: 'Média-alta', H: 'Alta', VH: 'Muito alta',
-}
-const ratingOptions = {
-  VP: 'Muito ruim', P: 'Ruim', MP: 'Regular para baixo', F: 'Regular',
-  MG: 'Regular para cima', G: 'Bom', VG: 'Muito bom',
+function newItem(name = '') {
+  return { id: crypto.randomUUID(), name }
 }
 
-function newItem() {
-  return { id: crypto.randomUUID(), name: '' }
+function newCriterion(name = '', kind = 'benefit') {
+  return { ...newItem(name), kind }
 }
 
-function newCriterion() {
-  return { ...newItem(), kind: 'benefit' }
+function newEvaluator(name = '') {
+  return { ...newItem(name), weights: {}, ratings: {} }
 }
 
-function newEvaluator() {
-  return { ...newItem(), weights: {}, ratings: {} }
+// Converte um problema da API (chaves por nome) para o estado do formulário (chaves por id).
+function stateFromProblem(problem) {
+  if (!problem) {
+    return { alternatives: [newItem(), newItem()], criteria: [newCriterion()], evaluators: [newEvaluator()] }
+  }
+  const alternatives = problem.alternatives.map((name) => newItem(name))
+  const criteria = problem.criteria.map(({ name, kind }) => newCriterion(name, kind))
+  const criterionId = Object.fromEntries(criteria.map(({ id, name }) => [name, id]))
+  const byCriterion = (values) => Object.fromEntries(
+    Object.entries(values).map(([name, value]) => [criterionId[name], value]),
+  )
+  return {
+    alternatives,
+    criteria,
+    evaluators: problem.evaluators.map((evaluator) => ({
+      ...newEvaluator(evaluator.name),
+      weights: byCriterion(evaluator.weights),
+      ratings: Object.fromEntries(alternatives.map(({ id, name }) => [id, byCriterion(evaluator.ratings[name])])),
+    })),
+  }
 }
 
 function namesFor(items, label) {
@@ -74,10 +88,11 @@ function ItemList({ title, singular, items, minimum, create, update, criteria = 
   )
 }
 
-export default function ScenarioForm({ onCalculate, busy }) {
-  const [alternatives, setAlternatives] = useState(() => [newItem(), newItem()])
-  const [criteria, setCriteria] = useState(() => [newCriterion()])
-  const [evaluators, setEvaluators] = useState(() => [newEvaluator()])
+export default function ScenarioForm({ initial, onCalculate, busy }) {
+  const [start] = useState(() => stateFromProblem(initial))
+  const [alternatives, setAlternatives] = useState(start.alternatives)
+  const [criteria, setCriteria] = useState(start.criteria)
+  const [evaluators, setEvaluators] = useState(start.evaluators)
   const [error, setError] = useState('')
 
   function setAssessment(evaluatorId, criterionId, value, alternativeId) {
@@ -123,9 +138,9 @@ export default function ScenarioForm({ onCalculate, busy }) {
   return (
     <form onSubmit={submit}>
       <fieldset className="scenario-fields" disabled={busy}>
-        <ItemList title="Alternativas" singular="Alternativa" items={alternatives} minimum={2} create={newItem} update={setAlternatives} />
-        <ItemList title="Critérios" singular="Critério" items={criteria} minimum={1} create={newCriterion} update={setCriteria} criteria />
-        <ItemList title="Avaliadores" singular="Avaliador" items={evaluators} minimum={1} create={newEvaluator} update={setEvaluators} />
+        <ItemList title="Alternativas" singular="Alternativa" items={alternatives} minimum={2} create={() => newItem()} update={setAlternatives} />
+        <ItemList title="Critérios" singular="Critério" items={criteria} minimum={1} create={() => newCriterion()} update={setCriteria} criteria />
+        <ItemList title="Avaliadores" singular="Avaliador" items={evaluators} minimum={1} create={() => newEvaluator()} update={setEvaluators} />
         {evaluators.map((evaluator, index) => {
           const name = evaluator.name.trim() || `Avaliador ${index + 1}`
           return (
