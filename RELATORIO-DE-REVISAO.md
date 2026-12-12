@@ -56,7 +56,9 @@ O resultado da interface coincidiu com o resultado obtido pela API.
 
 ### 4.4. Funcionalidades da interface
 
-Considerando o cenário em que todos os testes manuais foram aprovados:
+O teste manual documentado neste relatório é o carregamento do exemplo de Chen e o cálculo do seu ranking na interface. A ordem e os coeficientes coincidiram com a resposta da API, conforme a seção 4.3.
+
+As verificações abaixo estão pendentes de registro manual neste relatório:
 
 - Download do modelo CSV.
 - Importação de arquivo CSV.
@@ -67,8 +69,6 @@ Considerando o cenário em que todos os testes manuais foram aprovados:
 - Tratamento de critérios de custo e benefício.
 - Validação de dados incorretos.
 - Visualização em telas menores.
-
-**Resultado:** funcionalidades consideradas aprovadas no cenário de revisão.
 
 ## 5. Conclusão
 
