@@ -13,7 +13,7 @@ Projeto da Fase 2 da disciplina Sistemas de Apoio à Decisão (CIn/UFPE), métod
 | --- | --- |
 | Esdras Albino | [@EsdrasAlbino](https://github.com/EsdrasAlbino) |
 | Cezar Galvão | [@Cezar8910](https://github.com/Cezar8910) |
-
+| Igor Dário  | [@igordario-hub](https://github.com/igordario-hub) |
 ## Artigo base
 
 Chen, C.-T. (2000). Extensions of the TOPSIS for group decision-making under fuzzy environment. *Fuzzy Sets and Systems*, 114(1), 1–9. [doi:10.1016/S0165-0114(97)00377-1](https://doi.org/10.1016/S0165-0114(97)00377-1)
